@@ -1,350 +1,283 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import {
+  Archive,
+  BarChart3,
+  CalendarDays,
+  CheckSquare,
+  ListOrdered,
+  LogOut,
+  Menu,
+  Moon,
+  SlidersHorizontal,
+  Sun,
+  X,
+} from 'lucide-react'
 import { supabase } from './supabaseClient'
-import HomePage from './pages/HomePage'
-import StatsPage from './pages/StatsPage'
-import AltsPage from './pages/AltsPage'
-import { NUMERIC_FIELDS } from './constants'
-import { parseLighterCsv, parseTxflowCsv } from './lib/csvImport'
+import './styles/v2.css'
+import LoginScreen from './components/v2/LoginScreen'
+import LegacyV1App from './pages/v1/LegacyV1App'
+import AnalyticsPage from './pages/v2/AnalyticsPage'
+import JournalPage from './pages/v2/JournalPage'
+import TradesPage from './pages/v2/TradesPage'
+import TodoPage from './pages/v2/TodoPage'
+import ManagePage from './pages/v2/ManagePage'
+
+const NAV_ITEMS = [
+  { id: 'analytics', label: 'Analytics', icon: BarChart3 },
+  { id: 'journal', label: 'Journal', icon: CalendarDays },
+  { id: 'trades', label: 'Trades', icon: ListOrdered },
+  { id: 'todo', label: 'To-do', icon: CheckSquare },
+  { id: 'manage', label: 'Manage', icon: SlidersHorizontal },
+]
 
 export default function App() {
-  const [page, setPage] = useState('home')
+  const [session, setSession] = useState(null)
+  const [authLoading, setAuthLoading] = useState(true)
+  const [theme, setTheme] = useState(() => localStorage.getItem('journal_v2_theme') || 'dark')
+  const [activeTab, setActiveTab] = useState('journal')
+  const [mobileNavOpen, setMobileNavOpen] = useState(false)
+
   const [trades, setTrades] = useState([])
-  const [altTrades, setAltTrades] = useState([])
-  const [loading, setLoading] = useState(true)
-  const [altLoading, setAltLoading] = useState(true)
-  const [error, setError] = useState('')
-  const [altError, setAltError] = useState('')
-  const [showForm, setShowForm] = useState(false)
-  const [editingTrade, setEditingTrade] = useState(null)
-  const [showAltForm, setShowAltForm] = useState(false)
-  const [editingAltTrade, setEditingAltTrade] = useState(null)
-  const [saving, setSaving] = useState(false)
+  const [dailyContexts, setDailyContexts] = useState([])
+  const [manageOptions, setManageOptions] = useState([])
+  const [todos, setTodos] = useState([])
+  const [minSampleSize, setMinSampleSize] = useState(10)
+  const [v2Loading, setV2Loading] = useState(false)
+  const [v2Error, setV2Error] = useState('')
 
   useEffect(() => {
-    fetchTrades()
-    fetchAltTrades()
+    document.documentElement.dataset.theme = theme
+    localStorage.setItem('journal_v2_theme', theme)
+  }, [theme])
+
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => {
+      setSession(data?.session ?? null)
+      setAuthLoading(false)
+    })
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      setSession(nextSession ?? null)
+    })
+    return () => listener.subscription.unsubscribe()
   }, [])
 
-  async function fetchTrades() {
-    setLoading(true)
-    setError('')
-    const { data, error } = await supabase
-      .from('trades')
-      .select('*')
-      .order('trade_date', { ascending: false })
-    if (error) {
-      setError(error.message)
-    } else {
-      setTrades(data)
-    }
-    setLoading(false)
-  }
-
-  async function fetchAltTrades() {
-    setAltLoading(true)
-    setAltError('')
-    const { data, error } = await supabase
-      .from('alt_trades')
-      .select('*')
-      .order('trade_date', { ascending: false })
-    if (error) {
-      setAltError(error.message)
-    } else {
-      setAltTrades(data)
-    }
-    setAltLoading(false)
-  }
-
-  function cleanPayload(trade) {
-    const payload = { ...trade }
-    delete payload.id
-    delete payload.created_at
-    NUMERIC_FIELDS.forEach((f) => {
-      payload[f] = payload[f] === '' ? null : Number(payload[f])
-    })
-    if (payload.trade_date === '') payload.trade_date = null
-    if (payload.exit_datetime === '') payload.exit_datetime = null
-    return payload
-  }
-
-  function cleanAltPayload(trade) {
-    const payload = { ...trade }
-    delete payload.id
-    delete payload.created_at
-    payload.pnl = payload.pnl === '' || payload.pnl == null ? null : Number(payload.pnl)
-    if (payload.trade_date === '') payload.trade_date = null
-    if (payload.exit_datetime === '') payload.exit_datetime = null
-    if (payload.notes === '') payload.notes = null
-    if (!payload.screenshots) payload.screenshots = []
-    if (payload.coin === '') payload.coin = null 
-      else if (payload.coin) payload.coin = payload.coin.trim().toUpperCase()
-    return payload
-  }
-
-  async function handleSave(trade) {
-    setSaving(true)
-    setError('')
-    const payload = cleanPayload(trade)
-    let res
-    if (trade.id) {
-      res = await supabase.from('trades').update(payload).eq('id', trade.id)
-    } else {
-      res = await supabase.from('trades').insert(payload)
-    }
-    setSaving(false)
-    if (res.error) {
-      setError(res.error.message)
-      return
-    }
-    setShowForm(false)
-    setEditingTrade(null)
-    fetchTrades()
-  }
-
-  async function handleSaveAlt(trade) {
-    setSaving(true)
-    setAltError('')
-    const payload = cleanAltPayload(trade)
-    let res
-    if (trade.id) {
-      res = await supabase.from('alt_trades').update(payload).eq('id', trade.id)
-    } else {
-      res = await supabase.from('alt_trades').insert(payload)
-    }
-    setSaving(false)
-    if (res.error) {
-      setAltError(res.error.message)
-      return
-    }
-    setShowAltForm(false)
-    setEditingAltTrade(null)
-    fetchAltTrades()
-  }
-
-  async function handleDelete(id) {
-    if (!confirm('Delete this trade? This cannot be undone.')) return
-    const { error } = await supabase.from('trades').delete().eq('id', id)
-    if (error) {
-      setError(error.message)
-      return
-    }
-    fetchTrades()
-  }
-
-  async function handleDeleteAlt(id) {
-    if (!confirm('Delete this trade? This cannot be undone.')) return
-    const { error } = await supabase.from('alt_trades').delete().eq('id', id)
-    if (error) {
-      setAltError(error.message)
-      return
-    }
-    fetchAltTrades()
-  }
-
-  function handleEdit(trade) {
-    setEditingTrade(trade)
-    setShowForm(true)
-    setPage('home')
-    window.scrollTo({ top: 0, behavior: 'smooth' })
-  }
-
-  function handleEditAlt(trade) {
-    setEditingAltTrade(trade)
-    setShowAltForm(true)
-    setPage('alts')
-    window.scrollTo({ top: 0, behavior: 'smooth' })
-  }
-
-  function handleNewTrade() {
-    setEditingTrade(null)
-    setShowForm(true)
-  }
-
-  function handleNewAltTrade() {
-    setEditingAltTrade(null)
-    setShowAltForm(true)
-  }
-
-  function draftPayloads(complete) {
-    return complete.map((p) => ({
-      trade_date: p.trade_date,
-      screenshot_trade: [],
-      screenshot_context: [],
-      screenshot_day: [],
-      strategy: null,
-      direction: p.direction,
-      setup_grade: null,
-      entry_price: p.entry_price,
-      position_size_usd: p.position_size_usd,
-      position_size_units: p.position_size_units,
-      account_risk: null,
-      stop_loss: null,
-      take_profit: null,
-      r: null,
-      fees: p.fees,
-      exit_price: p.exit_price,
-      exit_datetime: p.exit_datetime,
-      context: null,
-      entry_reason: null,
-      reason_for_cutting: null,
-      cut_result: null,
-      feelings: null,
-      lessons: null,
-      would_take_again: null,
-    }))
-  }
-
-  function altDraftPayloads(complete) {
-    const toUtcIso = (s) => (s ? `${s}:00Z` : null)
-    return complete.map((p) => ({
-      trade_date: toUtcIso(p.trade_date),
-      exit_datetime: toUtcIso(p.exit_datetime),
-      coin: p.coin ?? null,
-      pnl: p.pnl ?? null,
-      screenshots: [],
-      notes: null,
-    }))
-  }
-
-  async function importParsedCsv(file, parser, failMessage, { table, drafts, refresh, setErr }) {
-    setErr('')
+  const fetchAllV2 = useCallback(async () => {
+    if (!session) return
+    setV2Loading(true)
+    setV2Error('')
     try {
-      const text = await file.text()
-      const { complete, orphanClose, trailingOpen } = parser(text)
-      if (!complete.length) {
-        const hints = []
-        if (orphanClose) hints.push('close-only row(s) without a matching open in this file')
-        if (trailingOpen) hints.push('open-only row(s) without a close yet')
-        const suffix = hints.length ? ` (${hints.join('; ')})` : ''
-        setErr(`No complete open+close trade pairs found in this CSV.${suffix}`)
-        return
+      const [tradesRes, ctxRes, optsRes, todosRes, settingsRes] = await Promise.all([
+        supabase.from('v2_trades').select('*').order('entry_time', { ascending: false }),
+        supabase.from('v2_daily_contexts').select('*').order('trade_day', { ascending: false }),
+        supabase.from('v2_manage_options').select('*').order('sort_order', { ascending: true }).order('label', { ascending: true }),
+        supabase.from('v2_todos').select('*').order('sort_order', { ascending: true }).order('created_at', { ascending: true }),
+        supabase.from('v2_settings').select('*').eq('key', 'analytics_min_sample_size').maybeSingle(),
+      ])
+
+      const firstErr =
+        tradesRes.error || ctxRes.error || optsRes.error || todosRes.error || settingsRes.error
+      if (firstErr) {
+        setV2Error(firstErr.message)
+      } else {
+        setTrades(tradesRes.data || [])
+        setDailyContexts(ctxRes.data || [])
+        setManageOptions(optsRes.data || [])
+        setTodos(todosRes.data || [])
+        if (settingsRes.data?.value != null) {
+          const parsed = Number(settingsRes.data.value)
+          if (Number.isFinite(parsed) && parsed >= 1) setMinSampleSize(parsed)
+        }
       }
-      const payloads = drafts(complete)
-      const { error } = await supabase.from(table).insert(payloads)
-      if (error) {
-        setErr(error.message)
-        return
-      }
-      refresh()
-      const skipped = []
-      if (orphanClose) skipped.push('close-only fill(s) from a prior session')
-      if (trailingOpen) skipped.push('still-open position fill(s)')
-      const skippedNote =
-        skipped.length > 0
-          ? `\n\nSkipped: ${skipped.join(' and ')} — re-import after those legs appear in an export, or enter them manually.`
-          : ''
-      const extra =
-        table === 'alt_trades'
-          ? ' Open each to add screenshots and notes.'
-          : ' Open each to add screenshots, strategy, and notes.'
-      alert(
-        `Imported ${payloads.length} trade${payloads.length !== 1 ? 's' : ''} as drafts.${extra}${skippedNote}`
-      )
     } catch (err) {
-      setErr(err.message || failMessage)
+      setV2Error(err.message || 'Failed to load v2 data')
+    } finally {
+      setV2Loading(false)
     }
+  }, [session])
+
+  useEffect(() => {
+    if (session) {
+      fetchAllV2()
+    }
+  }, [session, fetchAllV2])
+
+  const dailyContextMap = useMemo(() => {
+    const map = new Map()
+    dailyContexts.forEach((c) => map.set(c.trade_day, c))
+    return map
+  }, [dailyContexts])
+
+  const activeOptionsByCat = useMemo(() => {
+    const grouped = { setup: [], location: [], trigger: [], exit_reason: [] }
+    manageOptions.forEach((opt) => {
+      if (opt.is_active && grouped[opt.category]) {
+        grouped[opt.category].push(opt.label)
+      }
+    })
+    return grouped
+  }, [manageOptions])
+
+  async function handleUpdateMinSampleSize(nextVal) {
+    const n = Math.max(1, Math.round(Number(nextVal) || 10))
+    setMinSampleSize(n)
+    await supabase
+      .from('v2_settings')
+      .upsert({ key: 'analytics_min_sample_size', value: n }, { onConflict: 'key' })
   }
 
-  async function handleImportCsv(file) {
-    await importParsedCsv(file, parseLighterCsv, 'Failed to import CSV', {
-      table: 'trades',
-      drafts: draftPayloads,
-      refresh: fetchTrades,
-      setErr: setError,
-    })
+  function selectTab(id) {
+    setActiveTab(id)
+    setMobileNavOpen(false)
   }
 
-  async function handleImportTxflow(file) {
-    await importParsedCsv(file, parseTxflowCsv, 'Failed to import txflow CSV', {
-      table: 'trades',
-      drafts: draftPayloads,
-      refresh: fetchTrades,
-      setErr: setError,
-    })
+  function toggleTheme() {
+    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))
   }
 
-  async function handleImportAltCsv(file) {
-    await importParsedCsv(file, parseLighterCsv, 'Failed to import CSV', {
-      table: 'alt_trades',
-      drafts: altDraftPayloads,
-      refresh: fetchAltTrades,
-      setErr: setAltError,
-    })
+  async function handleSignOut() {
+    await supabase.auth.signOut()
   }
 
-  async function handleImportAltTxflow(file) {
-    await importParsedCsv(file, parseTxflowCsv, 'Failed to import txflow CSV', {
-      table: 'alt_trades',
-      drafts: altDraftPayloads,
-      refresh: fetchAltTrades,
-      setErr: setAltError,
-    })
+  if (authLoading) {
+    return (
+      <div className="v2-login-page">
+        <p className="v2-muted">Checking session…</p>
+      </div>
+    )
+  }
+
+  if (!session) {
+    return <LoginScreen theme={theme} onToggleTheme={toggleTheme} />
   }
 
   return (
-    <div className="app">
-      <header className="app-header">
+    <div className="v2-shell">
+      <div className="v2-mobile-topbar">
+        <button
+          type="button"
+          className="v2-icon-btn"
+          onClick={() => setMobileNavOpen(true)}
+          aria-label="Open menu"
+        >
+          <Menu size={18} />
+        </button>
+        <span className="v2-brand-title">
+          JOURNAL <span className="v2-brand-tag">v2.0</span>
+        </span>
+        <button type="button" className="v2-icon-btn" onClick={toggleTheme} aria-label="Toggle theme">
+          {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+        </button>
+      </div>
+
+      {mobileNavOpen && (
+        <div className="v2-sidebar-backdrop" onClick={() => setMobileNavOpen(false)} />
+      )}
+
+      <aside className={`v2-sidebar ${mobileNavOpen ? 'open' : ''}`}>
         <div>
-          <h1>JOURNAL</h1>
-          <p className="subtitle">Discipline. Patience. No fear.</p>
+          <div className="v2-brand">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div className="v2-brand-title">
+                JOURNAL <span className="v2-brand-tag">v2.0</span>
+              </div>
+              {mobileNavOpen && (
+                <button
+                  type="button"
+                  className="v2-icon-btn v2-btn-sm"
+                  onClick={() => setMobileNavOpen(false)}
+                >
+                  <X size={15} />
+                </button>
+              )}
+            </div>
+            <p className="v2-brand-sub">BTC LTF · UTC</p>
+          </div>
+
+          <nav className="v2-nav">
+            {NAV_ITEMS.map(({ id, label, icon: Icon }) => (
+              <button
+                key={id}
+                type="button"
+                className={`v2-nav-item ${activeTab === id ? 'active' : ''}`}
+                onClick={() => selectTab(id)}
+              >
+                <Icon size={16} />
+                <span>{label}</span>
+              </button>
+            ))}
+          </nav>
         </div>
-        <nav className="nav-tabs">
-          <button className={`nav-tab ${page === 'home' ? 'active' : ''}`} onClick={() => setPage('home')}>
-            Home
+
+        <div className="v2-sidebar-footer">
+          <button
+            type="button"
+            className={`v2-nav-item ${activeTab === 'v1' ? 'active' : ''}`}
+            onClick={() => selectTab('v1')}
+          >
+            <Archive size={16} />
+            <span>v1 (Legacy)</span>
           </button>
-          <button className={`nav-tab ${page === 'alts' ? 'active' : ''}`} onClick={() => setPage('alts')}>
-            Alts
+
+          <button type="button" className="v2-nav-item" onClick={toggleTheme}>
+            {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+            <span>{theme === 'dark' ? 'Light mode' : 'Dark mode'}</span>
           </button>
-          <button className={`nav-tab ${page === 'stats' ? 'active' : ''}`} onClick={() => setPage('stats')}>
-            Stats
+
+          <button type="button" className="v2-nav-item" onClick={handleSignOut}>
+            <LogOut size={16} />
+            <span>Sign out</span>
           </button>
-        </nav>
-      </header>
+        </div>
+      </aside>
 
-      {page !== 'alts' && error && <div className="banner-error">{error}</div>}
-      {page === 'alts' && altError && <div className="banner-error">{altError}</div>}
+      <main className="v2-main">
+        {activeTab !== 'v1' && v2Error && (
+          <div className="v2-alert v2-alert-error">
+            <strong>Supabase error:</strong> {v2Error}. Make sure you have run{' '}
+            <code>supabase/v2_schema.sql</code> in Supabase SQL Editor.
+          </div>
+        )}
 
-      {page === 'home' && (
-        <HomePage
-          trades={trades}
-          loading={loading}
-          showForm={showForm}
-          editingTrade={editingTrade}
-          saving={saving}
-          onNewTrade={handleNewTrade}
-          onSave={handleSave}
-          onCancel={() => {
-            setShowForm(false)
-            setEditingTrade(null)
-          }}
-          onEdit={handleEdit}
-          onDelete={handleDelete}
-          onImportCsv={handleImportCsv}
-          onImportTxflow={handleImportTxflow}
-        />
-      )}
+        {activeTab === 'analytics' && (
+          <AnalyticsPage
+            trades={trades}
+            dailyContextMap={dailyContextMap}
+            minSampleSize={minSampleSize}
+            onChangeMinSampleSize={handleUpdateMinSampleSize}
+            loading={v2Loading}
+          />
+        )}
 
-      {page === 'alts' && (
-        <AltsPage
-          trades={altTrades}
-          loading={altLoading}
-          showForm={showAltForm}
-          editingTrade={editingAltTrade}
-          saving={saving}
-          onNewTrade={handleNewAltTrade}
-          onSave={handleSaveAlt}
-          onCancel={() => {
-            setShowAltForm(false)
-            setEditingAltTrade(null)
-          }}
-          onEdit={handleEditAlt}
-          onDelete={handleDeleteAlt}
-          onImportCsv={handleImportAltCsv}
-          onImportTxflow={handleImportAltTxflow}
-        />
-      )}
+        {activeTab === 'journal' && (
+          <JournalPage
+            trades={trades}
+            dailyContextMap={dailyContextMap}
+            optionsByCat={activeOptionsByCat}
+            loading={v2Loading}
+            onRefresh={fetchAllV2}
+          />
+        )}
 
-      {page === 'stats' && <StatsPage trades={trades} />}
+        {activeTab === 'trades' && (
+          <TradesPage
+            trades={trades}
+            dailyContextMap={dailyContextMap}
+            optionsByCat={activeOptionsByCat}
+            loading={v2Loading}
+            onRefresh={fetchAllV2}
+          />
+        )}
+
+        {activeTab === 'todo' && (
+          <TodoPage todos={todos} setTodos={setTodos} onRefresh={fetchAllV2} />
+        )}
+
+        {activeTab === 'manage' && (
+          <ManagePage manageOptions={manageOptions} onRefresh={fetchAllV2} />
+        )}
+
+        {activeTab === 'v1' && <LegacyV1App />}
+      </main>
     </div>
   )
 }

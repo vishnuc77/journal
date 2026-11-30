@@ -15,7 +15,6 @@ export default function R2ImageField({
   const [uploading, setUploading] = useState(false)
   const [dragOver, setDragOver] = useState(false)
   const [error, setError] = useState('')
-  const [lightboxUrl, setLightboxUrl] = useState(null)
 
   const safeKeys = Array.isArray(keys) ? keys : []
 
@@ -168,11 +167,9 @@ export default function R2ImageField({
               return (
                 <div className="v2-thumb" key={key}>
                   {src ? (
-                    <img
-                      src={src}
-                      alt={`${label} ${idx + 1}`}
-                      onClick={() => setLightboxUrl(src)}
-                    />
+                    <a href={src} target="_blank" rel="noreferrer">
+                      <img src={src} alt={`${label} ${idx + 1}`} />
+                    </a>
                   ) : (
                     <div
                       style={{
@@ -212,12 +209,6 @@ export default function R2ImageField({
       </div>
 
       {error && <span className="v2-short v2-hint">{error}</span>}
-
-      {lightboxUrl && (
-        <div className="v2-lightbox" onClick={() => setLightboxUrl(null)}>
-          <img src={lightboxUrl} alt="Screenshot preview" />
-        </div>
-      )}
     </div>
   )
 }

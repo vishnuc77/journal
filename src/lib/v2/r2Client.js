@@ -42,11 +42,18 @@ export async function uploadScreenshotToR2({ file, scope, tradeDay }) {
     contentType: 'image/webp',
   })
 
-  const putRes = await fetch(uploadUrl, {
-    method: 'PUT',
-    headers: { 'Content-Type': contentType || 'image/webp' },
-    body: webpBlob,
-  })
+  let putRes
+  try {
+    putRes = await fetch(uploadUrl, {
+      method: 'PUT',
+      headers: { 'Content-Type': contentType || 'image/webp' },
+      body: webpBlob,
+    })
+  } catch (err) {
+    throw new Error(
+      `Direct R2 upload failed (${err.message || 'network error'}). Check R2 CORS AllowedOrigins (no trailing slash) and R2_ACCOUNT_ID.`
+    )
+  }
   if (!putRes.ok) {
     throw new Error(`R2 upload failed (${putRes.status})`)
   }

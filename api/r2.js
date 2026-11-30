@@ -1,4 +1,6 @@
 import crypto from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
 import { createClient } from '@supabase/supabase-js'
 import {
   S3Client,
@@ -8,6 +10,38 @@ import {
 } from '@aws-sdk/client-s3'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
 
+// `vercel dev` doesn't always pass `.env.local` into serverless functions;
+// load missing vars from `.env.local` / `.env` when running locally.
+function hydrateLocalEnv() {
+  if (process.env.SUPABASE_URL && process.env.R2_ACCOUNT_ID) return
+  for (const file of ['.env.local', '.env']) {
+    try {
+      const fullPath = path.join(process.cwd(), file)
+      if (!fs.existsSync(fullPath)) continue
+      const lines = fs.readFileSync(fullPath, 'utf8').split(/\r?\n/)
+      for (const line of lines) {
+        const trimmed = line.trim()
+        if (!trimmed || trimmed.startsWith('#')) continue
+        const eqIdx = trimmed.indexOf('=')
+        if (eqIdx === -1) continue
+        const key = trimmed.slice(0, eqIdx).trim()
+        let val = trimmed.slice(eqIdx + 1).trim()
+        if (
+          (val.startsWith('"') && val.endsWith('"')) ||
+          (val.startsWith("'") && val.endsWith("'"))
+        ) {
+          val = val.slice(1, -1)
+        }
+        if (key && process.env[key] === undefined) {
+          process.env[key] = val
+        }
+      }
+    } catch {
+      // Ignore filesystem errors in production serverless environments
+    }
+  }
+}
+
 const ALLOWED_CONTENT_TYPES = {
   'image/webp': 'webp',
   'image/jpeg': 'jpg',
@@ -15,9 +49,13 @@ const ALLOWED_CONTENT_TYPES = {
 }
 
 function getR2Client() {
-  const accountId = process.env.R2_ACCOUNT_ID
-  const accessKeyId = process.env.R2_ACCESS_KEY_ID
-  const secretAccessKey = process.env.R2_SECRET_ACCESS_KEY
+  const rawAccountId = (process.env.R2_ACCOUNT_ID || '').trim()
+  const accountId = rawAccountId
+    .replace(/^https?:\/\//i, '')
+    .replace(/\.r2\.cloudflarestorage\.com.*$/i, '')
+    .replace(/\/+$/, '')
+  const accessKeyId = (process.env.R2_ACCESS_KEY_ID || '').trim()
+  const secretAccessKey = (process.env.R2_SECRET_ACCESS_KEY || '').trim()
   if (!accountId || !accessKeyId || !secretAccessKey) {
     throw new Error('Missing R2 credentials in environment variables.')
   }
@@ -71,6 +109,7 @@ export default async function handler(req, res) {
   }
 
   try {
+    hydrateLocalEnv()
     const user = await verifyUser(req)
     if (!user) {
       return res.status(401).json({ error: 'Unauthorized' })

@@ -1,5 +1,14 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Edit2, Search, Trash2 } from 'lucide-react'
+import {
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  Edit2,
+  ExternalLink,
+  Search,
+  Trash2,
+} from 'lucide-react'
 import { supabase } from '../../supabaseClient'
 import {
   filterTradesByUtcPeriod,
@@ -54,8 +63,8 @@ export default function TradesPage({
   const [editingTrade, setEditingTrade] = useState(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const [popupWarning, setPopupWarning] = useState('')
   const [urlMap, setUrlMap] = useState({})
-  const [lightboxUrl, setLightboxUrl] = useState(null)
 
   const periodBounds = useMemo(
     () => getUtcPeriodBounds(periodType, cursorDate),
@@ -121,6 +130,7 @@ export default function TradesPage({
   }, [filteredTrades])
 
   useEffect(() => {
+    setPopupWarning('')
     if (!expandedId) return
     const target = filteredTrades.find((t) => t.id === expandedId)
     if (!target) return
@@ -130,6 +140,26 @@ export default function TradesPage({
       .then((urls) => setUrlMap((prev) => ({ ...prev, ...urls })))
       .catch(() => {})
   }, [expandedId, filteredTrades])
+
+  function handleOpenAllScreenshots(trade) {
+    const keys = collectTradeScreenshotKeys(trade)
+    const urls = keys.map((k) => urlMap[k]).filter(Boolean)
+    if (!urls.length) return
+
+    let blocked = 0
+    for (const url of urls) {
+      const win = window.open(url, '_blank', 'noopener,noreferrer')
+      if (!win) blocked += 1
+    }
+
+    if (blocked > 0) {
+      setPopupWarning(
+        `Browser blocked ${blocked} screenshot tab(s). Allow pop-ups for this site in your browser's address bar to open all screenshots at once.`
+      )
+    } else {
+      setPopupWarning('')
+    }
+  }
 
   async function handleSaveEdit(payload) {
     setSaving(true)
@@ -368,6 +398,8 @@ export default function TradesPage({
                 entryPrice: t.entry_price,
                 mfePrice: t.mfe_price,
               })
+              const allScreenshotKeys = collectTradeScreenshotKeys(t)
+              const resolvedScreenshotCount = allScreenshotKeys.filter((k) => Boolean(urlMap[k])).length
 
               return (
                 <div className="v2-trade-row" key={t.id}>
@@ -476,6 +508,40 @@ export default function TradesPage({
                         </p>
                       )}
 
+                      {allScreenshotKeys.length > 0 && (
+                        <div
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            flexWrap: 'wrap',
+                            gap: 8,
+                            marginTop: 12,
+                          }}
+                        >
+                          <span className="v2-hint">
+                            Screenshots ({allScreenshotKeys.length}) · Entry → During → After
+                          </span>
+                          <button
+                            type="button"
+                            className="v2-btn v2-btn-sm"
+                            disabled={resolvedScreenshotCount < allScreenshotKeys.length}
+                            onClick={() => handleOpenAllScreenshots(t)}
+                          >
+                            <ExternalLink size={13} />
+                            {resolvedScreenshotCount < allScreenshotKeys.length
+                              ? `Loading (${resolvedScreenshotCount}/${allScreenshotKeys.length})…`
+                              : `Open all screenshots (${allScreenshotKeys.length})`}
+                          </button>
+                        </div>
+                      )}
+
+                      {popupWarning && (
+                        <div className="v2-alert v2-alert-info" style={{ marginTop: 8, marginBottom: 0 }}>
+                          {popupWarning}
+                        </div>
+                      )}
+
                       {['entry', 'during', 'after'].map((section) => {
                         const keys = t.screenshots?.[section] || []
                         if (!keys.length) return null
@@ -488,11 +554,9 @@ export default function TradesPage({
                               {keys.map((k) =>
                                 urlMap[k] ? (
                                   <div className="v2-thumb" key={k}>
-                                    <img
-                                      src={urlMap[k]}
-                                      alt={`${section} screenshot`}
-                                      onClick={() => setLightboxUrl(urlMap[k])}
-                                    />
+                                    <a href={urlMap[k]} target="_blank" rel="noreferrer">
+                                      <img src={urlMap[k]} alt={`${section} screenshot`} />
+                                    </a>
                                   </div>
                                 ) : null
                               )}
@@ -528,12 +592,6 @@ export default function TradesPage({
           </div>
         )
       })}
-
-      {lightboxUrl && (
-        <div className="v2-lightbox" onClick={() => setLightboxUrl(null)}>
-          <img src={lightboxUrl} alt="Screenshot preview" />
-        </div>
-      )}
     </div>
   )
 }

@@ -1,8 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
-import { ChevronDown, ChevronUp, Edit2, FileUp, Plus, Trash2, X } from 'lucide-react'
+import { ChevronDown, ChevronUp, Edit2, ExternalLink, FileUp, Plus, Trash2, X } from 'lucide-react'
 import { supabase } from '../../supabaseClient'
 import { parseV2Csv } from '../../lib/v2/csvImportV2'
-import { collectTradeScreenshotKeys, deleteR2Images, resolveR2ImageUrls } from '../../lib/v2/r2Client'
+import {
+  collectTradeScreenshotKeys,
+  deleteR2Images,
+  openUrlsInNewTabs,
+  resolveR2ImageUrls,
+} from '../../lib/v2/r2Client'
 import { formatUtcTime } from '../../lib/v2/sessions'
 import { computeTradePnl, formatHoldMinutes, computeHoldMinutes, formatUsd } from '../../lib/v2/tradeMath'
 import R2ImageField from './R2ImageField'
@@ -38,6 +43,7 @@ export default function DayJournalModal({
   const [editingTrade, setEditingTrade] = useState(null)
   const [savingTrade, setSavingTrade] = useState(false)
   const [expandedId, setExpandedId] = useState(null)
+  const [popupWarning, setPopupWarning] = useState('')
   const [urlMap, setUrlMap] = useState({})
 
   const lighterRef = useRef(null)
@@ -46,6 +52,25 @@ export default function DayJournalModal({
   useEffect(() => {
     setCtx(buildContextState(existingContext))
   }, [tradeDay, existingContext])
+
+  useEffect(() => {
+    setPopupWarning('')
+  }, [expandedId, tradeDay])
+
+  function handleOpenAllScreenshots(trade) {
+    const keys = collectTradeScreenshotKeys(trade)
+    const urls = keys.map((k) => urlMap[k]).filter(Boolean)
+    if (!urls.length) return
+
+    const blocked = openUrlsInNewTabs(urls)
+    if (blocked > 0) {
+      setPopupWarning(
+        `Browser blocked ${blocked} screenshot tab(s). Allow pop-ups for this site in your browser's address bar to open all screenshots at once.`
+      )
+    } else {
+      setPopupWarning('')
+    }
+  }
 
   useEffect(() => {
     const keys = dayTrades.flatMap((t) => collectTradeScreenshotKeys(t))
@@ -346,6 +371,7 @@ export default function DayJournalModal({
               const pnl = computeTradePnl(t)
               const expanded = expandedId === t.id
               const allKeys = collectTradeScreenshotKeys(t)
+              const resolvedCount = allKeys.filter((k) => Boolean(urlMap[k])).length
               return (
                 <div className="v2-trade-row" key={t.id}>
                   <div
@@ -439,17 +465,62 @@ export default function DayJournalModal({
                       )}
 
                       {allKeys.length > 0 && (
-                        <div className="v2-thumb-grid" style={{ marginTop: 10 }}>
-                          {allKeys.map((k) =>
-                            urlMap[k] ? (
-                              <div className="v2-thumb" key={k}>
-                                <a href={urlMap[k]} target="_blank" rel="noreferrer">
-                                  <img src={urlMap[k]} alt="Trade screenshot" />
-                                </a>
-                              </div>
-                            ) : null
+                        <>
+                          <div
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              flexWrap: 'wrap',
+                              gap: 8,
+                              marginTop: 12,
+                            }}
+                          >
+                            <span className="v2-hint">
+                              Screenshots ({allKeys.length}) · Entry → During → After
+                            </span>
+                            <button
+                              type="button"
+                              className="v2-btn v2-btn-sm"
+                              disabled={resolvedCount < allKeys.length}
+                              onClick={() => handleOpenAllScreenshots(t)}
+                            >
+                              <ExternalLink size={13} />
+                              {resolvedCount < allKeys.length
+                                ? `Loading (${resolvedCount}/${allKeys.length})…`
+                                : `Open all screenshots (${allKeys.length})`}
+                            </button>
+                          </div>
+
+                          {popupWarning && (
+                            <div className="v2-alert v2-alert-info" style={{ marginTop: 8, marginBottom: 0 }}>
+                              {popupWarning}
+                            </div>
                           )}
-                        </div>
+
+                          {['entry', 'during', 'after'].map((section) => {
+                            const sectionKeys = t.screenshots?.[section] || []
+                            if (!sectionKeys.length) return null
+                            return (
+                              <div key={section} style={{ marginTop: 10 }}>
+                                <div className="v2-hint" style={{ textTransform: 'capitalize' }}>
+                                  {section} screenshots
+                                </div>
+                                <div className="v2-thumb-grid">
+                                  {sectionKeys.map((k) =>
+                                    urlMap[k] ? (
+                                      <div className="v2-thumb" key={k}>
+                                        <a href={urlMap[k]} target="_blank" rel="noreferrer">
+                                          <img src={urlMap[k]} alt={`${section} screenshot`} />
+                                        </a>
+                                      </div>
+                                    ) : null
+                                  )}
+                                </div>
+                              </div>
+                            )
+                          })}
+                        </>
                       )}
 
                       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 12 }}>

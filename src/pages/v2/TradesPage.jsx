@@ -15,7 +15,12 @@ import {
   getUtcPeriodBounds,
   shiftUtcCursor,
 } from '../../lib/v2/analytics'
-import { collectTradeScreenshotKeys, deleteR2Images, resolveR2ImageUrls } from '../../lib/v2/r2Client'
+import {
+  collectTradeScreenshotKeys,
+  deleteR2Images,
+  openUrlsInNewTabs,
+  resolveR2ImageUrls,
+} from '../../lib/v2/r2Client'
 import { formatUtcTime } from '../../lib/v2/sessions'
 import {
   computeHoldMinutes,
@@ -146,12 +151,7 @@ export default function TradesPage({
     const urls = keys.map((k) => urlMap[k]).filter(Boolean)
     if (!urls.length) return
 
-    let blocked = 0
-    for (const url of urls) {
-      const win = window.open(url, '_blank', 'noopener,noreferrer')
-      if (!win) blocked += 1
-    }
-
+    const blocked = openUrlsInNewTabs(urls)
     if (blocked > 0) {
       setPopupWarning(
         `Browser blocked ${blocked} screenshot tab(s). Allow pop-ups for this site in your browser's address bar to open all screenshots at once.`

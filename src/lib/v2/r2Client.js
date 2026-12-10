@@ -113,3 +113,17 @@ export function collectTradeScreenshotKeys(trade) {
     ...(Array.isArray(s.after) ? s.after : []),
   ].filter(Boolean)
 }
+
+/**
+ * Opens an ordered list of URLs in new browser tabs synchronously.
+ * Returns the count of tabs blocked by the browser popup blocker.
+ */
+export function openUrlsInNewTabs(urls) {
+  let blocked = 0
+  for (const url of urls || []) {
+    if (!url) continue
+    const win = window.open(url, '_blank', 'noopener,noreferrer')
+    if (!win) blocked += 1
+  }
+  return blocked
+}

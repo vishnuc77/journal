@@ -134,6 +134,20 @@ describe('csvImportV2.js', () => {
     expect(res.trades[0].size_btc).toBe(0.1)
     expect(res.trades[0].pnl).toBe(96)
   })
+
+  it('subtracts both opening and closing fees from TxFlow Closed PnL', () => {
+    const csv = [
+      'Symbol,Side,Filled Time,Price,Filled Amount,Trade Value,Fee,Closed PnL',
+      'BTC-PERP,Buy,06/15/2026 19:00:00,"90,000 USDC",0.1,"9,000 USDC",2.5,0',
+      'BTC-PERP,Sell,06/15/2026 19:30:00,"91,000 USDC",0.1,"9,100 USDC",2.7,100',
+    ].join('\n')
+
+    const res = parseV2Csv(csv, 'txflow')
+    expect(res.trades).toHaveLength(1)
+    expect(res.trades[0].direction).toBe('Long')
+    expect(res.trades[0].fees).toBe(5.2)
+    expect(res.trades[0].pnl).toBe(94.8) // 100 - 2.5 - 2.7
+  })
 })
 
 describe('analytics.js', () => {

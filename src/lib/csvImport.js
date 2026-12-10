@@ -255,8 +255,7 @@ function buildsFromGroups(groups) {
       const pricePnl =
         (g.direction === 'short' ? entry_price - exit_price : exit_price - entry_price) *
         position_size_units
-      const fees =
-        realizedPnl == null ? round(sumFee(g.openFills) + sumFee(g.closeFills)) : round(pricePnl - realizedPnl)
+      const fees = round(sumFee(g.openFills) + sumFee(g.closeFills))
       complete.push({
         coin: toCoin(g.openFills[0].symbol),
         trade_date: toDatetimeLocal(g.openFills[0].date),
@@ -333,8 +332,12 @@ export function parseTxflowCsv(text) {
     return { phase, direction }
   }).map((g) => ({
     ...g,
-    // Journal PnL = sum(Closed PnL on closes) − opening fees (close fees are already in Closed PnL).
-    realizedPnl: round(g.closeFills.reduce((s, f) => s + f.closedPnl, 0) - sumFee(g.openFills)),
+    // Closed PnL is before fees, so subtract both opening and closing fees.
+    realizedPnl: round(
+      g.closeFills.reduce((s, f) => s + f.closedPnl, 0) -
+        sumFee(g.openFills) -
+        sumFee(g.closeFills)
+    ),
   }))
 
   return buildsFromGroups(groups)
